@@ -1792,6 +1792,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "write-secret-provider",
   "write-file",
   "prepare-directory",
+  "materialize-kilo-config",
   "write-managed-setting",
   "use-disallowed-provider",
 ]);

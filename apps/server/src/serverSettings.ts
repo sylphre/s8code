@@ -839,6 +839,53 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Kilo reads its config from a file: one 220KB config as a variable exceeds the
+  // per-variable env limit (MAX_ARG_STRLEN), which fails every spawn with E2BIG.
+  const materializeKiloInstanceConfigs = Effect.fn("serverSettings.materializeKiloInstanceConfigs")(
+    function* (settings: ServerSettings) {
+      let changed = false;
+      const providerInstances: Record<string, ProviderInstanceConfig> = {};
+      for (const [instanceId, instance] of Object.entries(settings.providerInstances) as Array<
+        [ProviderInstanceId, ProviderInstanceConfig]
+      >) {
+        const contentVariable = (instance.environment ?? []).find(
+          (variable) =>
+            variable.name === "KILO_CONFIG_CONTENT" &&
+            typeof variable.value === "string" &&
+            variable.value.length > 0,
+        );
+        if (contentVariable === undefined) {
+          providerInstances[instanceId] = instance;
+          continue;
+        }
+        const configPath = pathService.join(
+          pathService.dirname(settingsPath),
+          "providers",
+          "kilo",
+          instanceId,
+          "kilo.jsonc",
+        );
+        yield* writeFileStringAtomically({
+          filePath: configPath,
+          contents: contentVariable.value as string,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, pathService),
+        );
+        providerInstances[instanceId] = {
+          ...instance,
+          environment: (instance.environment ?? []).map((variable) =>
+            variable === contentVariable
+              ? { name: "KILO_CONFIG", value: configPath, sensitive: false }
+              : variable,
+          ),
+        };
+        changed = true;
+      }
+      return changed ? { ...settings, providerInstances } : settings;
+    },
+  );
+
   const loadSettingsFromDisk = Effect.gen(function* () {
     let settings = managed.defaults;
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
@@ -955,17 +1002,26 @@ const make = Effect.gen(function* () {
     const migrated = settingsFileTrusted
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
       : folded;
+    // A failed materialization leaves the instance as stored; the next load retries it.
+    const withKiloConfigFiles = yield* materializeKiloInstanceConfigs(migrated).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("failed to write a kilo config file", {
+          settingsPath,
+          cause: Cause.pretty(cause),
+        }).pipe(Effect.as(migrated)),
+      ),
+    );
     if (
-      migrated !== loaded ||
+      withKiloConfigFiles !== loaded ||
       (settingsFileTrusted && legacyProviders !== undefined) ||
       hasLegacySourceControl
     ) {
-      yield* writeSettingsAtomically(migrated);
+      yield* writeSettingsAtomically(withKiloConfigFiles);
       for (const move of sourceControlMigration.secretMoves) {
         yield* secretStore.remove(move.from).pipe(Effect.ignore);
       }
     }
-    return { settings: migrated, parseFailure };
+    return { settings: withKiloConfigFiles, parseFailure };
   });
 
   const settingsCache = yield* Cache.makeWith((_key: typeof cacheKey) => loadSettingsFromDisk, {
@@ -1274,9 +1330,21 @@ const make = Effect.gen(function* () {
           });
         }
         // After vetting, which can keep stored variables a policy hides from clients.
+        const convertedProviders = yield* materializeKiloInstanceConfigs(
+          vettedProviders.settings,
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ServerSettingsError({
+                settingsPath,
+                operation: "materialize-kilo-config",
+                cause,
+              }),
+          ),
+        );
         const persisted = yield* persistSettingsSecrets(
           current,
-          withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
+          withoutRemovedSecretProviderReferences(current, convertedProviders),
         );
         const next = yield* normalizeServerSettings(persisted.settings);
         const materializedNext = yield* Effect.uninterruptibleMask(() =>

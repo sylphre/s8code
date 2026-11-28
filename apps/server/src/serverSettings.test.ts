@@ -1462,6 +1462,130 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 
   it.effect(
+    "passes a kilo config by file path so a large config cannot exceed the per-variable env limit",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const instanceId = ProviderInstanceId.make("opencode_laurier");
+        const content = JSON.stringify({
+          $schema: "https://opencode.ai/config.json",
+          provider: {
+            [`s8-${instanceId}`]: {
+              npm: "@ai-sdk/openai-compatible",
+              options: {
+                baseURL: "https://relay.example.test/v1",
+                apiKey: "{env:S8_CUSTOM_OPENCODE_LAURIER_API_KEY}",
+              },
+              models: Object.fromEntries(
+                Array.from({ length: 4000 }, (_, index) => [
+                  `model-${index}`,
+                  { name: `Model number ${index} with some display text` },
+                ]),
+              ),
+            },
+          },
+        });
+        assert.isTrue(content.length > 220 * 1024);
+        const saved = yield* service.updateProviderInstance({
+          operation: "create",
+          instanceId,
+          instance: {
+            driver: ProviderDriverKind.make("opencode"),
+            enabled: true,
+            config: { binaryPath: "kilo" },
+            environment: [
+              { name: "KILO_CONFIG_CONTENT", value: content, sensitive: false },
+              { name: "S8_CUSTOM_OPENCODE_LAURIER_API_KEY", value: "key-secret", sensitive: true },
+            ],
+          },
+        });
+        const environment = saved.providerInstances[instanceId]?.environment ?? [];
+        const configVariable = environment.find((variable) => variable.name === "KILO_CONFIG");
+        const configPath = path.join(
+          path.dirname(config.settingsPath),
+          "providers",
+          "kilo",
+          instanceId,
+          "kilo.jsonc",
+        );
+        // MAX_ARG_STRLEN: Linux rejects one environment variable over this at spawn with E2BIG.
+        assert.equal(configVariable?.value, configPath);
+        assert.isTrue(
+          typeof configVariable?.value === "string" && configVariable.value.length < 128 * 1024,
+        );
+        assert.isUndefined(environment.find((variable) => variable.name === "KILO_CONFIG_CONTENT"));
+        assert.equal(yield* fs.readFileString(configPath), content);
+        const stat = yield* fs.stat(configPath);
+        assert.equal(stat.mode & 0o777, 0o600);
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), "KILO_CONFIG_CONTENT");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("materializing kilo configs is idempotent across loads", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const instanceId = ProviderInstanceId.make("opencode_laurier");
+      const content = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          [`s8-${instanceId}`]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://relay.example.test/v1",
+              apiKey: "{env:S8_CUSTOM_OPENCODE_LAURIER_API_KEY}",
+            },
+            models: { "model-a": { name: "Model A" } },
+          },
+        },
+      });
+      yield* service.updateProviderInstance({
+        operation: "create",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("opencode"),
+          enabled: true,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG_CONTENT", value: content, sensitive: false }],
+        },
+      });
+      const configPath = path.join(
+        path.dirname(config.settingsPath),
+        "providers",
+        "kilo",
+        instanceId,
+        "kilo.jsonc",
+      );
+      const configBefore = yield* fs.readFileString(configPath);
+      const settingsBefore = yield* fs.readFileString(config.settingsPath);
+
+      const reloaded = yield* Effect.gen(function* () {
+        const fresh = yield* ServerSettingsModule.ServerSettingsService;
+        return yield* fresh.getSettings;
+      }).pipe(
+        Effect.provide(
+          Layer.fresh(ServerSettingsModule.layer).pipe(
+            Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+          ),
+        ),
+      );
+      const environment = reloaded.providerInstances[instanceId]?.environment ?? [];
+      assert.deepEqual(
+        environment.map((variable) => variable.name),
+        ["KILO_CONFIG"],
+      );
+      assert.equal(environment[0]?.value, configPath);
+      assert.equal(yield* fs.readFileString(configPath), configBefore);
+      assert.equal(yield* fs.readFileString(config.settingsPath), settingsBefore);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
     "uses the same secret lifecycle for provider config, environment, host tokens, and quota keys",
     () =>
       Effect.gen(function* () {
