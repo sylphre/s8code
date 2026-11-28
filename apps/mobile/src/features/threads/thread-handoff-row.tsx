@@ -20,6 +20,7 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@s8code/contracts";
+import { isCustomProviderInstance } from "@s8code/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useMemo } from "react";
@@ -33,6 +34,7 @@ import { ThreadContextDivider } from "./thread-context-divider";
 
 type HandoffProvider = ServerProvider & {
   readonly driverKind: ServerProvider["driver"];
+  readonly isCustomProvider?: boolean;
   readonly acpRegistryAgentId: string | undefined;
 };
 
@@ -128,6 +130,9 @@ export function ThreadHandoffDivider(props: {
         ...provider,
         driverKind: provider.driver,
         accentColor: normalizeProviderAccentColor(provider.accentColor),
+        isCustomProvider: isCustomProviderInstance(
+          config?.settings.providerInstances[provider.instanceId] ?? { driver: provider.driver },
+        ),
         acpRegistryAgentId: typeof agentId === "string" ? agentId.trim() || undefined : undefined,
       };
     }),
@@ -196,6 +201,7 @@ function HandoffEndpoint(props: {
         <ProviderInstanceIcon
           provider={provider.driver}
           iconUrl={provider.iconUrl}
+          isCustomProvider={provider.isCustomProvider}
           size={14}
           displayName={resolveProviderInstanceDisplayName(provider)}
           accentColor={provider.accentColor}
@@ -206,6 +212,7 @@ function HandoffEndpoint(props: {
         <ProviderIcon
           provider={provider?.driver ?? props.instanceId}
           iconUrl={provider?.iconUrl}
+          isCustomProvider={provider?.isCustomProvider}
           size={12}
         />
       )}

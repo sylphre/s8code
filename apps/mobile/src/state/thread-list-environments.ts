@@ -1,4 +1,5 @@
 import {
+  isCustomProviderInstance,
   resolveEnvironmentMachineKind,
   type EnvironmentId,
   type EnvironmentMachineKind,
@@ -10,7 +11,7 @@ import { Atom } from "effect/reactivity";
 export type ThreadListProvider = Pick<
   ServerProvider,
   "instanceId" | "driver" | "enabled" | "displayName" | "accentColor" | "iconUrl"
->;
+> & { readonly isCustomProvider?: boolean };
 
 const capabilityKeys = ["threadAutoSettleOptOut"] as const;
 
@@ -25,6 +26,9 @@ function selectEnvironment(config: ServerConfig, isConnected: boolean) {
         displayName,
         accentColor,
         iconUrl,
+        isCustomProvider: isCustomProviderInstance(
+          config.settings?.providerInstances?.[instanceId] ?? { driver },
+        ),
       }),
     ),
     machineKind: resolveEnvironmentMachineKind(config),
@@ -49,7 +53,8 @@ function sameProviders(
         provider.enabled === other.enabled &&
         provider.displayName === other.displayName &&
         provider.accentColor === other.accentColor &&
-        provider.iconUrl === other.iconUrl
+        provider.iconUrl === other.iconUrl &&
+        provider.isCustomProvider === other.isCustomProvider
       );
     })
   );

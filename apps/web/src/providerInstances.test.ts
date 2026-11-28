@@ -339,6 +339,32 @@ describe("brandProviderInstanceEntries", () => {
 
     expect(personal && shouldShowInstanceBadge(personal, entries)).toBe(true);
   });
+
+  it("marks a kilo instance as a custom provider and leaves a real OpenCode instance alone", () => {
+    const opencode = ProviderDriverKind.make("opencode");
+    const kiloId = ProviderInstanceId.make("opencode_laurier");
+    const settings = {
+      providerInstances: {
+        [kiloId]: {
+          driver: opencode,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG", value: "~/.t3/kilo.jsonc", sensitive: false }],
+        },
+      },
+      projectSettingsOverrides: {},
+    };
+    const entries = brandProviderInstanceEntries(
+      deriveProviderInstanceEntries([
+        provider({ provider: opencode, instanceId: "opencode" }),
+        provider({ provider: opencode, instanceId: kiloId }),
+      ]),
+      settings,
+    );
+    expect(
+      entries.find((entry) => entry.instanceId === "opencode")?.isCustomProvider,
+    ).toBeUndefined();
+    expect(entries.find((entry) => entry.instanceId === kiloId)?.isCustomProvider).toBe(true);
+  });
 });
 
 describe("resolveSelectableProviderInstance", () => {

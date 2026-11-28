@@ -103,6 +103,19 @@ export type ProviderInstanceMutation = typeof ProviderInstanceMutation.Type;
 export const ProviderInstanceConfigMap = Schema.Record(ProviderInstanceId, ProviderInstanceConfig);
 export type ProviderInstanceConfigMap = typeof ProviderInstanceConfigMap.Type;
 
+// A Kilo instance shares the opencode driver with real OpenCode instances; the KILO_
+// environment names are what every generation path (wizard and import) leaves behind.
+const CUSTOM_PROVIDER_ENV_VARIABLES: ReadonlySet<string> = new Set([
+  "KILO_CONFIG",
+  "KILO_CONFIG_CONTENT",
+]);
+
+export const isCustomProviderInstance = (
+  instance: Pick<ProviderInstanceConfig, "driver" | "environment">,
+): boolean =>
+  instance.driver === ProviderDriverKind.make("opencode") &&
+  (instance.environment ?? []).some((variable) => CUSTOM_PROVIDER_ENV_VARIABLES.has(variable.name));
+
 /** Driver-kind ids keep stored selections routable without migration. */
 export const defaultInstanceIdForDriver = (driver: ProviderDriverKind): ProviderInstanceId =>
   ProviderInstanceId.make(driver);

@@ -24,10 +24,7 @@ import type {
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import {
-  getProviderOptionCurrentLabel,
-  getProviderOptionCurrentValue,
-} from "@s8code/shared/model";
+import { getProviderOptionCurrentLabel, getProviderOptionCurrentValue } from "@s8code/shared/model";
 import {
   useNavigation,
   useRoute,
@@ -152,6 +149,7 @@ const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
+  readonly isCustomProvider?: boolean;
   readonly label: string;
   /** A backend inside a provider's section, such as one of fx's: no icon. */
   readonly nested?: boolean;
@@ -166,7 +164,12 @@ function ProviderHeader(props: {
   const content = (
     <>
       {props.nested ? null : (
-        <ProviderIcon iconUrl={props.iconUrl} provider={props.driver} size={15} />
+        <ProviderIcon
+          iconUrl={props.iconUrl}
+          provider={props.driver}
+          isCustomProvider={props.isCustomProvider}
+          size={15}
+        />
       )}
       {props.detail ? (
         <View className="min-w-0 flex-1 py-1">
@@ -725,6 +728,7 @@ type ThreadSettingsProviderCatalog = {
   readonly key: string;
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
+  readonly isCustomProvider?: boolean;
   readonly label: string;
   readonly collapsible: boolean;
   readonly collapsed: boolean;
@@ -808,6 +812,7 @@ function ThreadSettingsProviderListHeader(props: {
       collapsed={props.provider.collapsed}
       driver={props.provider.driver}
       iconUrl={props.provider.iconUrl}
+      isCustomProvider={props.provider.isCustomProvider}
       label={props.provider.label}
       modelCount={props.provider.modelCount}
       onToggle={onToggle}
@@ -944,6 +949,7 @@ function buildThreadSettingsCatalogItems(
       key: group.providerKey,
       driver,
       iconUrl: group.models[0]?.providerIconUrl,
+      isCustomProvider: group.models[0]?.isCustomProvider,
       label: group.providerLabel,
       collapsible,
       collapsed,

@@ -13,6 +13,7 @@ export interface ThreadRowProviderInstance {
   readonly driverKind: ProviderDriverKind;
   readonly displayName: string;
   readonly accentColor?: string | undefined;
+  readonly isCustomProvider?: boolean;
   readonly showBadge: boolean;
 }
 
@@ -29,6 +30,7 @@ export function resolveThreadProviderInstance(
     driverKind: snapshot.driver,
     displayName: resolveProviderInstanceDisplayName(snapshot),
     accentColor: normalizeProviderAccentColor(snapshot.accentColor),
+    isCustomProvider: snapshot.isCustomProvider,
   };
   return {
     ...entry,

@@ -11,6 +11,7 @@ import {
   AnthropicIcon,
   AntigravityIcon,
   ClaudeAI,
+  CustomProviderIcon,
   Icon,
   OllamaIcon,
   OpenAI,
@@ -92,6 +93,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  isCustomProvider?: boolean | undefined;
   showBadge?: boolean;
   badgeContent?: "initials" | "none";
   size?: "default" | "compact";
@@ -159,6 +161,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
             <OpenAI className="size-2" />
           </span>
         </span>
+      ) : props.isCustomProvider ? (
+        // A Kilo custom provider is not OpenCode: it gets its own mark, not the driver's logo.
+        <CustomProviderIcon className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
       ) : packageIcon ? (
         <ProviderPackageIcon
           icon={packageIcon}

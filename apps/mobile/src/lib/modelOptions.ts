@@ -14,6 +14,7 @@ import type {
   ServerConfig as T3ServerConfig,
 } from "@s8code/contracts";
 import {
+  isCustomProviderInstance,
   isManagedDriverAllowed,
   isProviderDriverKind,
   resolveProjectProviderInstanceEnabled,
@@ -46,6 +47,8 @@ export type ModelOption = {
   readonly providerDriver: string;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly providerIconUrl?: string | undefined;
+  /** Set for Kilo custom providers, which share the opencode driver with real OpenCode. */
+  readonly isCustomProvider?: boolean;
   readonly providerBadge?: {
     readonly displayName: string;
     readonly accentColor?: string;
@@ -399,6 +402,9 @@ export function buildModelOptions(
 
     const providerLabel = providerDisplayLabel(provider);
     const providerBadge = providerBadgeFor(provider.instanceId);
+    const isCustomProvider = isCustomProviderInstance(
+      config?.settings?.providerInstances[provider.instanceId] ?? { driver: provider.driver },
+    );
     const updateRequired = provider.updateRequiredModels?.length
       ? {
           driver: provider.driver,
@@ -426,6 +432,7 @@ export function buildModelOptions(
         providerLabel,
         providerDriver: provider.driver,
         providerBadge,
+        ...(isCustomProvider ? { isCustomProvider: true } : {}),
         ...(provider.supportedRuntimeModes === undefined
           ? {}
           : { supportedRuntimeModes: provider.supportedRuntimeModes }),
@@ -496,6 +503,9 @@ export function buildModelOptions(
         providerLabel,
         providerDriver,
         providerBadge: providerBadgeFor(fallbackModelSelection.instanceId),
+        ...(instanceConfig !== undefined && isCustomProviderInstance(instanceConfig)
+          ? { isCustomProvider: true }
+          : {}),
         isDefault: false,
         isLegacy: model?.isLegacy === true,
         ...(isModelSelectionUnavailable(config, fallbackModelSelection, projectId) ||

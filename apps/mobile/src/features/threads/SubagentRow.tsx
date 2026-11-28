@@ -10,6 +10,7 @@ import {
 } from "@s8code/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@s8code/client-runtime/state/thread-execution";
 import type { EnvironmentId, OrchestrationV2Subagent } from "@s8code/contracts";
+import { isCustomProviderInstance } from "@s8code/contracts";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
@@ -130,6 +131,9 @@ function SubagentMetadata(props: {
       ...candidate,
       driverKind: candidate.driver,
       accentColor: normalizeProviderAccentColor(candidate.accentColor),
+      isCustomProvider: isCustomProviderInstance(
+        config?.settings.providerInstances[candidate.instanceId] ?? { driver: candidate.driver },
+      ),
       acpRegistryAgentId: typeof agentId === "string" ? agentId.trim() || undefined : undefined,
     };
   });
@@ -169,6 +173,7 @@ function SubagentMetadata(props: {
         <ProviderInstanceIcon
           provider={provider.driver}
           iconUrl={provider.iconUrl}
+          isCustomProvider={provider.isCustomProvider}
           size={12}
           displayName={resolveProviderInstanceDisplayName(provider)}
           accentColor={provider.accentColor}
@@ -177,7 +182,12 @@ function SubagentMetadata(props: {
       ) : driver === undefined ? (
         <SymbolView name="robot" size={11} tintColorClassName="accent-icon-muted" />
       ) : (
-        <ProviderIcon provider={driver} iconUrl={provider?.iconUrl} size={12} />
+        <ProviderIcon
+          provider={driver}
+          iconUrl={provider?.iconUrl}
+          isCustomProvider={provider?.isCustomProvider}
+          size={12}
+        />
       )}
       <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
         {provider ? `${resolveProviderInstanceDisplayName(provider)} · ` : ""}

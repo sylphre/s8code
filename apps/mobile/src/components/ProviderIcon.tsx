@@ -16,8 +16,17 @@ import { getProviderClient, openRouterIcon } from "@s8code/client-runtime/provid
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
   readonly iconUrl?: string | null | undefined;
+  readonly isCustomProvider?: boolean;
   readonly size?: number;
 };
+
+function CustomProviderMark(props: { readonly color: string; readonly size: number }) {
+  return (
+    <Svg width={props.size} height={props.size} viewBox="0 0 24 24" fill="none">
+      <Path fill={props.color} d="M5 19V5h4.5a2.5 2.5 0 1 1 5 0H19v4.5a2.5 2.5 0 0 0 0 5V19Z" />
+    </Svg>
+  );
+}
 
 function AcpRegistryFallbackIcon(props: { readonly color: string; readonly size: number }) {
   return (
@@ -83,6 +92,9 @@ export function ProviderIcon(props: ProviderIconProps) {
         contentFit="contain"
       />
     );
+  }
+  if (props.isCustomProvider === true) {
+    return <CustomProviderMark color={mono} size={size} />;
   }
   if (props.provider === "acpRegistry") {
     return <AcpRegistryProviderIcon color={mono} iconUrl={props.iconUrl} size={size} />;
@@ -170,6 +182,7 @@ export function providerInstanceNameLabel(props: {
 export function ProviderInstanceIcon(props: {
   readonly iconUrl?: string | null;
   readonly provider: string | null | undefined;
+  readonly isCustomProvider?: boolean;
   readonly size?: number;
   readonly displayName: string;
   readonly accentColor?: string;
@@ -180,7 +193,12 @@ export function ProviderInstanceIcon(props: {
   return (
     <View style={{ position: "relative" }}>
       <View style={{ opacity: 0.6 }}>
-        <ProviderIcon iconUrl={props.iconUrl} provider={props.provider} size={props.size} />
+        <ProviderIcon
+          iconUrl={props.iconUrl}
+          provider={props.provider}
+          isCustomProvider={props.isCustomProvider}
+          size={props.size}
+        />
       </View>
       {props.showBadge ? (
         // An absolute badge alone is capped at icon width and clips initials.

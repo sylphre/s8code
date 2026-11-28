@@ -14,6 +14,7 @@ import type {
   OrchestrationV2TurnItem,
   ServerConfig,
 } from "@s8code/contracts";
+import { isCustomProviderInstance } from "@s8code/contracts";
 import { Pressable, View, type ColorValue } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -68,6 +69,11 @@ function SubagentAvatar(props: {
     return {
       ...candidate,
       driverKind: candidate.driver,
+      isCustomProvider: isCustomProviderInstance(
+        props.config?.settings.providerInstances[candidate.instanceId] ?? {
+          driver: candidate.driver,
+        },
+      ),
       acpRegistryAgentId: typeof agentId === "string" ? agentId.trim() || undefined : undefined,
     };
   });
@@ -87,6 +93,7 @@ function SubagentAvatar(props: {
         <ProviderInstanceIcon
           provider={provider.driver}
           iconUrl={provider.iconUrl}
+          isCustomProvider={badgeEntry?.isCustomProvider}
           size={15}
           displayName={resolveProviderInstanceDisplayName(provider)}
           accentColor={provider.accentColor}
@@ -95,7 +102,12 @@ function SubagentAvatar(props: {
       ) : driver === undefined ? (
         <SymbolView name="robot" size={13} tintColorClassName="accent-icon-muted" />
       ) : (
-        <ProviderIcon provider={driver} iconUrl={provider?.iconUrl} size={15} />
+        <ProviderIcon
+          provider={driver}
+          iconUrl={provider?.iconUrl}
+          isCustomProvider={badgeEntry?.isCustomProvider}
+          size={15}
+        />
       )}
     </View>
   );
