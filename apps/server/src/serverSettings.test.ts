@@ -1588,6 +1588,196 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("applies enabled_providers to a kilo config file that predates it on load", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const instanceId = ProviderInstanceId.make("opencode_miryai");
+      const content = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          [`s8-${instanceId}`]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://relay.example.test/v1",
+              apiKey: "{env:S8_CUSTOM_OPENCODE_MIRYAI_API_KEY}",
+            },
+            models: { "model-a": { name: "Model A" } },
+          },
+        },
+      });
+      yield* service.updateProviderInstance({
+        operation: "create",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("opencode"),
+          enabled: true,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG_CONTENT", value: content, sensitive: false }],
+        },
+      });
+      const configPath = path.join(
+        path.dirname(config.settingsPath),
+        "providers",
+        "kilo",
+        instanceId,
+        "kilo.jsonc",
+      );
+      // What a server before enabled_providers left on disk for this KILO_CONFIG instance.
+      const stale = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: JSON.parse(content).provider,
+      });
+      yield* writeFileStringAtomically({ filePath: configPath, contents: stale });
+      const reloaded = yield* Effect.gen(function* () {
+        const fresh = yield* ServerSettingsModule.ServerSettingsService;
+        return yield* fresh.getSettings;
+      }).pipe(
+        Effect.provide(
+          Layer.fresh(ServerSettingsModule.layer).pipe(
+            Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+          ),
+        ),
+      );
+      assert.deepEqual(JSON.parse(yield* fs.readFileString(configPath)), {
+        ...JSON.parse(stale),
+        enabled_providers: [`s8-${instanceId}`],
+      });
+      assert.deepEqual(
+        (reloaded.providerInstances[instanceId]?.environment ?? []).map(
+          (variable) => variable.name,
+        ),
+        ["KILO_CONFIG"],
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("does not rewrite an already injected kilo config file on load", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const instanceId = ProviderInstanceId.make("opencode_miryai");
+      const content = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          [`s8-${instanceId}`]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://relay.example.test/v1",
+              apiKey: "{env:S8_CUSTOM_OPENCODE_MIRYAI_API_KEY}",
+            },
+            models: { "model-a": { name: "Model A" } },
+          },
+        },
+      });
+      yield* service.updateProviderInstance({
+        operation: "create",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("opencode"),
+          enabled: true,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG_CONTENT", value: content, sensitive: false }],
+        },
+      });
+      const configPath = path.join(
+        path.dirname(config.settingsPath),
+        "providers",
+        "kilo",
+        instanceId,
+        "kilo.jsonc",
+      );
+      const configBefore = yield* fs.readFileString(configPath);
+      const settingsBefore = yield* fs.readFileString(config.settingsPath);
+      const modifiedBefore = Option.getOrUndefined((yield* fs.stat(configPath)).mtime)?.getTime();
+
+      yield* Effect.gen(function* () {
+        const fresh = yield* ServerSettingsModule.ServerSettingsService;
+        return yield* fresh.getSettings;
+      }).pipe(
+        Effect.provide(
+          Layer.fresh(ServerSettingsModule.layer).pipe(
+            Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+          ),
+        ),
+      );
+      assert.equal(yield* fs.readFileString(configPath), configBefore);
+      const modifiedAfter = Option.getOrUndefined((yield* fs.stat(configPath)).mtime)?.getTime();
+      assert.equal(modifiedAfter, modifiedBefore);
+      assert.equal(yield* fs.readFileString(config.settingsPath), settingsBefore);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("limits a pre-materialized kilo config file to the providers it defines", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const instanceId = ProviderInstanceId.make("opencode_miryai");
+      const content = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          [`s8-${instanceId}`]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://relay.example.test/v1",
+              apiKey: "{env:S8_CUSTOM_OPENCODE_MIRYAI_API_KEY}",
+            },
+            models: { "model-a": { name: "Model A" } },
+          },
+        },
+      });
+      yield* service.updateProviderInstance({
+        operation: "create",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("opencode"),
+          enabled: true,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG_CONTENT", value: content, sensitive: false }],
+        },
+      });
+      const configPath = path.join(
+        path.dirname(config.settingsPath),
+        "providers",
+        "kilo",
+        instanceId,
+        "kilo.jsonc",
+      );
+      const stale = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          kilo: { npm: "@ai-sdk/anthropic", models: { "kilo-gateway-model": {} } },
+          [`s8-${instanceId}`]: JSON.parse(content).provider[`s8-${instanceId}`],
+          "s8-second": {
+            npm: "@ai-sdk/openai-compatible",
+            options: { baseURL: "https://relay.example.test/v2" },
+            models: { "model-b": { name: "Model B" } },
+          },
+        },
+      });
+      yield* writeFileStringAtomically({ filePath: configPath, contents: stale });
+      yield* Effect.gen(function* () {
+        const fresh = yield* ServerSettingsModule.ServerSettingsService;
+        return yield* fresh.getSettings;
+      }).pipe(
+        Effect.provide(
+          Layer.fresh(ServerSettingsModule.layer).pipe(
+            Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+          ),
+        ),
+      );
+      const written = JSON.parse(yield* fs.readFileString(configPath));
+      assert.deepEqual(written.enabled_providers, ["kilo", `s8-${instanceId}`, "s8-second"]);
+      assert.deepEqual(written.provider, JSON.parse(stale).provider);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("limits a materialized kilo config to the providers it defines", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

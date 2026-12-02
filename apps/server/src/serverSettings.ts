@@ -873,7 +873,44 @@ const make = Effect.gen(function* () {
             typeof variable.value === "string" &&
             variable.value.length > 0,
         );
-        if (contentVariable === undefined) {
+        if (contentVariable !== undefined) {
+          const configPath = pathService.join(
+            pathService.dirname(settingsPath),
+            "providers",
+            "kilo",
+            instanceId,
+            "kilo.jsonc",
+          );
+          const contents = kiloConfigWithEnabledProviders(contentVariable.value as string);
+          yield* writeFileStringAtomically({
+            filePath: configPath,
+            contents,
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, pathService),
+          );
+          providerInstances[instanceId] = {
+            ...instance,
+            environment: (instance.environment ?? []).map((variable) =>
+              variable === contentVariable
+                ? { name: "KILO_CONFIG", value: configPath, sensitive: false }
+                : variable,
+            ),
+          };
+          changed = true;
+          continue;
+        }
+        // Instances an earlier load already converted to a KILO_CONFIG path: re-apply
+        // enabled_providers to the file they point at, skipping a file that is missing,
+        // unreadable, or not JSON instead of recreating it. The instance stays as stored,
+        // so only the file write happens and the settings file is not rewritten for this.
+        const configVariable = (instance.environment ?? []).find(
+          (variable) =>
+            variable.name === "KILO_CONFIG" &&
+            typeof variable.value === "string" &&
+            variable.value.length > 0,
+        );
+        if (configVariable === undefined) {
           providerInstances[instanceId] = instance;
           continue;
         }
@@ -884,23 +921,19 @@ const make = Effect.gen(function* () {
           instanceId,
           "kilo.jsonc",
         );
-        const contents = kiloConfigWithEnabledProviders(contentVariable.value as string);
-        yield* writeFileStringAtomically({
-          filePath: configPath,
-          contents,
-        }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(Path.Path, pathService),
-        );
-        providerInstances[instanceId] = {
-          ...instance,
-          environment: (instance.environment ?? []).map((variable) =>
-            variable === contentVariable
-              ? { name: "KILO_CONFIG", value: configPath, sensitive: false }
-              : variable,
-          ),
-        };
-        changed = true;
+        const stored = yield* fs.readFileString(configPath).pipe(Effect.option);
+        if (Option.isNone(stored)) {
+          providerInstances[instanceId] = instance;
+          continue;
+        }
+        const contents = kiloConfigWithEnabledProviders(stored.value);
+        if (contents !== stored.value) {
+          yield* writeFileStringAtomically({ filePath: configPath, contents }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, pathService),
+          );
+        }
+        providerInstances[instanceId] = instance;
       }
       return changed ? { ...settings, providerInstances } : settings;
     },
