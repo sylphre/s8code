@@ -8,9 +8,11 @@ import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import {
   classifyOpenCodeCliVersion,
   makeOpenCodeRuntimeProbe,
+  probeOpenCodeBinary,
   probeOpenCodeRuntime,
 } from "./versionProbe.ts";
 import {
+  KILO_RESPONSES,
   OPENCODE_1_RESPONSES,
   OPENCODE_2_RESPONSES,
   replayOpenCodeServer,
@@ -40,6 +42,21 @@ describe("OpenCode version probe", () => {
     assert.isUndefined(classifyOpenCodeCliVersion("opencode dev build\n"));
   });
 
+  it.effect("keeps a kilo binary in the 1.x generation whatever version it prints", () =>
+    Effect.gen(function* () {
+      const printsVersion = (stdout: string) =>
+        ({
+          runOpenCodeCommand: () => Effect.succeed({ stdout, stderr: "", code: 0 }),
+        }) as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"];
+      for (const binaryPath of ["kilo", "/opt/bin/kilo"]) {
+        const probed = yield* probeOpenCodeBinary(binaryPath, undefined).pipe(
+          Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, printsVersion("7.8.40\n")),
+        );
+        assert.deepStrictEqual(probed, { generation: "v1", version: "7.8.40" });
+      }
+    }),
+  );
+
   it.effect("finds 2.x at /api/info without falling through to its HTML /global/health", () =>
     Effect.gen(function* () {
       const paths: Array<string> = [];
@@ -62,6 +79,19 @@ describe("OpenCode version probe", () => {
         replayOpenCodeServer(OPENCODE_1_RESPONSES, "pw", paths),
       );
       assert.deepStrictEqual(probed, { generation: "v1", version: "1.18.32" });
+      assert.deepStrictEqual(paths, ["/api/info", "/global/health"]);
+    }),
+  );
+
+  it.effect("classifies a health-only Kilo server as 1.x generation", () =>
+    Effect.gen(function* () {
+      const paths: Array<string> = [];
+      const probed = yield* probeServer(
+        SERVER_URL,
+        "",
+        replayOpenCodeServer(KILO_RESPONSES, "", paths),
+      );
+      assert.deepStrictEqual(probed, { generation: "v1", version: "7.8.40" });
       assert.deepStrictEqual(paths, ["/api/info", "/global/health"]);
     }),
   );

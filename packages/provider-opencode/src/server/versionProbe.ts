@@ -28,11 +28,21 @@ const decodeGlobalHealth = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ healthy: Schema.Literal(true), version: Schema.String })),
 );
 
-function probed(version: string | null | undefined): ProbedOpenCode | undefined {
+function probed(
+  version: string | null | undefined,
+  generation?: "v1" | "v2",
+): ProbedOpenCode | undefined {
   const major = parseSemver(version ?? "")?.major;
   if (!version || major === undefined) return undefined;
-  return { generation: major >= 2 ? "v2" : "v1", version };
+  return { generation: generation ?? (major >= 2 ? "v2" : "v1"), version };
 }
+
+// Kilo forks the 1.x server API but versions its own CLI independently (7.8.x), so the
+// generation may only come from the endpoints a kilo binary or server actually serves.
+const isKiloBinaryPath = (binaryPath: string) => {
+  const name = binaryPath.replaceAll("\\", "/").split("/").pop()?.toLowerCase();
+  return name === "kilo" || name === "kilo.exe";
+};
 
 export const classifyOpenCodeCliVersion = (output: string) =>
   probed(parseGenericCliVersion(output));
@@ -53,7 +63,9 @@ function classifyOpenCodeProbeResponse(
     path === "/api/info"
       ? Option.map(decodeApiInfo(response.body), (info) => info.version)
       : Option.map(decodeGlobalHealth(response.body), (health) => health.version);
-  return probed(Option.getOrUndefined(version));
+  // 2.x always answers /api/info, so a server reached only through the 1.x health check is not
+  // a 2.x runtime, whatever version it prints (Kilo reports 7.x).
+  return probed(Option.getOrUndefined(version), path === "/global/health" ? "v1" : undefined);
 }
 
 export const probeOpenCodeBinary = Effect.fn("probeOpenCodeBinary")(function* (
@@ -84,7 +96,9 @@ export const probeOpenCodeBinary = Effect.fn("probeOpenCodeBinary")(function* (
           ),
       }),
     );
-  const result = classifyOpenCodeCliVersion(stdout);
+  const result = isKiloBinaryPath(binaryPath)
+    ? probed(parseGenericCliVersion(stdout), "v1")
+    : classifyOpenCodeCliVersion(stdout);
   if (result) return result;
   return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
     operation: "probeOpenCodeBinary",

@@ -356,6 +356,88 @@ it.live("discovers models through a home-relative OpenCode wrapper", () =>
   ),
 );
 
+it.live("keeps a Kilo custom provider on the 1.x generation its 7.x version would deny", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-kilo-home-" });
+    const scriptPath = NodePath.join(home, "kilo.cjs");
+    yield* fs.writeFileString(
+      scriptPath,
+      `if (process.argv.includes('--version')) {
+        console.log('7.8.40');
+      } else {
+        const server = require('node:http').createServer((req, res) => {
+          const route = new URL(req.url, 'http://localhost').pathname;
+          res.setHeader('content-type', 'application/json');
+          if (route === '/api/info') {
+            res.statusCode = 404;
+            res.end(JSON.stringify({ error: 'Not Found' }));
+            return;
+          }
+          res.end(JSON.stringify(route === '/global/health'
+            ? { healthy: true, version: '7.8.40' }
+            : route === '/provider'
+              ? { connected: ['miryai'], default: {}, all: [{
+                  id: 'miryai', name: 'Miry AI', models: {
+                    'claude-opus-4.5': { id: 'claude-opus-4.5', name: 'Claude Opus 4.5' }
+                  }
+                }] }
+              : []));
+        });
+        server.listen(0, '127.0.0.1', () => {
+          console.log('kilo server listening on http://127.0.0.1:' + server.address().port);
+        });
+      }`,
+    );
+    const windows = (yield* HostProcess.Platform) === "win32";
+    const wrapperPath = windows
+      ? `${NodePath.join(home, "kilo")}.cmd`
+      : NodePath.join(home, "kilo");
+    const node = yield* HostProcess.ExecutablePath;
+    yield* fs.writeFileString(
+      wrapperPath,
+      windows
+        ? `@echo off\r\n"${node}" "${scriptPath}" %*\r\n`
+        : `#!/bin/sh\nexec "${node}" "${scriptPath}" "$@"\n`,
+    );
+    if (!windows) yield* fs.chmod(wrapperPath, 0o755);
+
+    const instance = yield* OpenCodeDriver.create({
+      instanceId: ProviderInstanceId.make("kilo-home"),
+      displayName: undefined,
+      environment: [],
+      enabled: true,
+      config: {
+        ...OpenCodeDriver.defaultConfig(),
+        binaryPath: windows ? "~/kilo.cmd" : "~/kilo",
+      },
+    }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    const snapshot = yield* instance.snapshot.refresh;
+    assert.strictEqual(snapshot.status, "ready");
+    assert.strictEqual(snapshot.version, "7.8.40");
+    assert.isTrue(snapshot.models.some((model) => model.slug === "miryai/claude-opus-4.5"));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        ProviderLatestVersions.layer,
+        TestProviderHost.layer({ runBackgroundWork: false }),
+        Layer.succeed(
+          ProviderEventLoggers.ProviderEventLoggers,
+          ProviderEventLoggers.NoOpProviderEventLoggers,
+        ),
+        OpenCodeRuntime.layer.pipe(Layer.provide(OpenCodeServerLedger.layerTest)),
+      ).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
+        ),
+      ),
+    ),
+  ),
+);
+
 // Under MISE_OFFLINE the shim cannot install OpenCode; a normal run installs 2.x first.
 const lazyMiseShim = {
   ...openCode2Runtime,

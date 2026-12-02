@@ -60,9 +60,21 @@ export const OPENCODE_1_RESPONSES = {
   unauthorized: { status: 401, body: "" },
 } satisfies Record<string, RecordedResponse>;
 
+// Kilo is a 1.x API fork whose own versioning (7.8.x) differs from OpenCode's.
+export const KILO_RESPONSES = {
+  "/api/info": { status: 404, contentType: "application/json", body: '{"error":"Not Found"}' },
+  "/global/health": {
+    status: 200,
+    contentType: "application/json",
+    body: '{"healthy":true,"version":"7.8.40"}',
+  },
+  unauthorized: { status: 401, body: "" },
+} satisfies Record<string, RecordedResponse>;
+
 export function replayOpenCodeServer(
   responses:
     | typeof OPENCODE_1_RESPONSES
+    | typeof KILO_RESPONSES
     | typeof OPENCODE_2_RESPONSES
     | (typeof OPENCODE_2_RESPONSES & typeof OPENCODE_2_WORKSPACE_RESPONSES),
   password: string,
