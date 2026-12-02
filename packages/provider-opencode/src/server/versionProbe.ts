@@ -41,7 +41,7 @@ function probed(
 // generation may only come from the endpoints a kilo binary or server actually serves.
 const isKiloBinaryPath = (binaryPath: string) => {
   const name = binaryPath.replaceAll("\\", "/").split("/").pop()?.toLowerCase();
-  return name === "kilo" || name === "kilo.exe";
+  return name?.replace(/\.(exe|cmd|bat|ps1)$/, "") === "kilo";
 };
 
 export const classifyOpenCodeCliVersion = (output: string) =>

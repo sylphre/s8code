@@ -48,7 +48,7 @@ describe("OpenCode version probe", () => {
         ({
           runOpenCodeCommand: () => Effect.succeed({ stdout, stderr: "", code: 0 }),
         }) as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"];
-      for (const binaryPath of ["kilo", "/opt/bin/kilo"]) {
+      for (const binaryPath of ["kilo", "/opt/bin/kilo", "C:\\opt\\bin\\KILO.CMD"]) {
         const probed = yield* probeOpenCodeBinary(binaryPath, undefined).pipe(
           Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, printsVersion("7.8.40\n")),
         );
