@@ -45,11 +45,10 @@ const decryptFrameBytes = (keys: Ciphers, frame: string | Uint8Array): Promise<U
 };
 
 /**
- * Wraps a socket opened with `e2ee=1` so the first frame on the wire is the
- * hello, the first reply decrypts as the accept, and every later frame is an
- * AEAD frame. Writes wait for the handshake the reader completes, so the RPC
- * layer may start sending before the first pull. `binary` also encrypts
- * binary frames, for sockets whose payloads are not RPC strings.
+ * Wraps a socket opened with `e2ee=1`: the first frame on the wire is the hello,
+ * the first reply decrypts as the accept, and every later frame is an AEAD frame.
+ * Writes wait for the handshake the reader completes, so the RPC layer may start
+ * sending before the first pull. `binary` also encrypts binary frames.
  */
 export const e2eeClientSocket = Effect.fn("e2ee/e2eeSocket.e2eeClientSocket")(function* (
   socket: Socket.Socket,

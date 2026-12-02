@@ -2,7 +2,6 @@ import * as HttpObservability from "@s8code/shared/httpObservability";
 import { makeLocalFileTracer, makeTraceSink } from "@s8code/shared/observability";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as LogLevel from "effect/LogLevel";
 import * as References from "effect/References";
 import * as Tracer from "effect/Tracer";
 import * as Statement from "effect/sql/Statement";
