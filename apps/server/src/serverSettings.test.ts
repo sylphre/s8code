@@ -1517,7 +1517,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           typeof configVariable?.value === "string" && configVariable.value.length < 128 * 1024,
         );
         assert.isUndefined(environment.find((variable) => variable.name === "KILO_CONFIG_CONTENT"));
-        assert.equal(yield* fs.readFileString(configPath), content);
+        assert.deepEqual(JSON.parse(yield* fs.readFileString(configPath)), {
+          ...JSON.parse(content),
+          enabled_providers: [`s8-${instanceId}`],
+        });
         const stat = yield* fs.stat(configPath);
         assert.equal(stat.mode & 0o777, 0o600);
         assert.notInclude(yield* fs.readFileString(config.settingsPath), "KILO_CONFIG_CONTENT");
@@ -1582,6 +1585,157 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(environment[0]?.value, configPath);
       assert.equal(yield* fs.readFileString(configPath), configBefore);
       assert.equal(yield* fs.readFileString(config.settingsPath), settingsBefore);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("limits a materialized kilo config to the providers it defines", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const instanceId = ProviderInstanceId.make("opencode_miryai");
+      const content = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {
+          kilo: { npm: "@ai-sdk/anthropic", models: { "kilo-gateway-model": {} } },
+          [`s8-${instanceId}`]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://relay.example.test/v1",
+              apiKey: "{env:S8_CUSTOM_OPENCODE_MIRYAI_API_KEY}",
+            },
+            models: { "model-a": { name: "Model A" }, "model-b": { name: "Model B" } },
+          },
+        },
+      });
+      yield* service.updateProviderInstance({
+        operation: "create",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("opencode"),
+          enabled: true,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG_CONTENT", value: content, sensitive: false }],
+        },
+      });
+      const configPath = path.join(
+        path.dirname(config.settingsPath),
+        "providers",
+        "kilo",
+        instanceId,
+        "kilo.jsonc",
+      );
+      const written = JSON.parse(yield* fs.readFileString(configPath));
+      assert.deepEqual(written.enabled_providers, ["kilo", `s8-${instanceId}`]);
+      assert.deepEqual(written.provider, JSON.parse(content).provider);
+      // The key stays an env reference; the file never gains the literal value.
+      assert.equal(
+        written.provider[`s8-${instanceId}`].options.apiKey,
+        "{env:S8_CUSTOM_OPENCODE_MIRYAI_API_KEY}",
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("replaces a stale enabled_providers when re-materializing a kilo config", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const instanceId = ProviderInstanceId.make("opencode_miryai");
+      const content = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        enabled_providers: ["s8-opencode_laurier"],
+        provider: {
+          [`s8-${instanceId}`]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://relay.example.test/v1",
+              apiKey: "{env:S8_CUSTOM_OPENCODE_MIRYAI_API_KEY}",
+            },
+            models: { "model-a": { name: "Model A" } },
+          },
+        },
+      });
+      yield* service.updateProviderInstance({
+        operation: "create",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("opencode"),
+          enabled: true,
+          config: { binaryPath: "kilo" },
+          environment: [{ name: "KILO_CONFIG_CONTENT", value: content, sensitive: false }],
+        },
+      });
+      const configPath = path.join(
+        path.dirname(config.settingsPath),
+        "providers",
+        "kilo",
+        instanceId,
+        "kilo.jsonc",
+      );
+      const written = JSON.parse(yield* fs.readFileString(configPath));
+      assert.deepEqual(written.enabled_providers, [`s8-${instanceId}`]);
+      assert.deepEqual(written.provider, JSON.parse(content).provider);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("leaves a kilo config without providers untouched", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const withoutProvider = ProviderInstanceId.make("opencode_plain");
+      const withEmptyProvider = ProviderInstanceId.make("opencode_empty");
+      const noProviderContent = JSON.stringify({ $schema: "https://opencode.ai/config.json" });
+      const emptyProviderContent = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: {},
+      });
+      yield* service.updateSettings({
+        providerInstances: {
+          [withoutProvider]: {
+            driver: ProviderDriverKind.make("opencode"),
+            config: { binaryPath: "kilo" },
+            environment: [
+              { name: "KILO_CONFIG_CONTENT", value: noProviderContent, sensitive: false },
+            ],
+          },
+          [withEmptyProvider]: {
+            driver: ProviderDriverKind.make("opencode"),
+            config: { binaryPath: "kilo" },
+            environment: [
+              { name: "KILO_CONFIG_CONTENT", value: emptyProviderContent, sensitive: false },
+            ],
+          },
+        },
+      });
+      assert.equal(
+        yield* fs.readFileString(
+          path.join(
+            path.dirname(config.settingsPath),
+            "providers",
+            "kilo",
+            withoutProvider,
+            "kilo.jsonc",
+          ),
+        ),
+        noProviderContent,
+      );
+      assert.equal(
+        yield* fs.readFileString(
+          path.join(
+            path.dirname(config.settingsPath),
+            "providers",
+            "kilo",
+            withEmptyProvider,
+            "kilo.jsonc",
+          ),
+        ),
+        emptyProviderContent,
+      );
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

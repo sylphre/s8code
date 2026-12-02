@@ -841,6 +841,25 @@ const make = Effect.gen(function* () {
 
   // Kilo reads its config from a file: one 220KB config as a variable exceeds the
   // per-variable env limit (MAX_ARG_STRLEN), which fails every spawn with E2BIG.
+  // Kilo merges this config on top of the host's global config and built-in
+  // providers, so enabled_providers must restrict it to the providers defined here.
+  const kiloConfigWithEnabledProviders = (contents: string): string => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(contents);
+    } catch {
+      return contents;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return contents;
+    const config = parsed as Record<string, unknown>;
+    const provider = config.provider;
+    if (typeof provider !== "object" || provider === null || Array.isArray(provider)) {
+      return contents;
+    }
+    const providers = Object.keys(provider);
+    if (providers.length === 0) return contents;
+    return JSON.stringify({ ...config, enabled_providers: providers });
+  };
   const materializeKiloInstanceConfigs = Effect.fn("serverSettings.materializeKiloInstanceConfigs")(
     function* (settings: ServerSettings) {
       let changed = false;
@@ -865,9 +884,10 @@ const make = Effect.gen(function* () {
           instanceId,
           "kilo.jsonc",
         );
+        const contents = kiloConfigWithEnabledProviders(contentVariable.value as string);
         yield* writeFileStringAtomically({
           filePath: configPath,
-          contents: contentVariable.value as string,
+          contents,
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(Path.Path, pathService),
