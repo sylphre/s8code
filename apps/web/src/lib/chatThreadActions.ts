@@ -1,11 +1,6 @@
 import { scopeProjectRef } from "@s8code/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@s8code/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ScopedProjectRef,
-} from "@s8code/contracts";
+import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@s8code/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

@@ -2448,8 +2448,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         // One reader: the runtime's event queue hands each event to only one taker.
         const launchSeen = yield* Deferred.make<void>();
         const marked = yield* Deferred.make<boolean | undefined>();
-        const settled =
-          yield* Deferred.make<import("@s8code/contracts").OrchestrationV2TurnItem>();
+        const settled = yield* Deferred.make<import("@s8code/contracts").OrchestrationV2TurnItem>();
         yield* runtime.events.pipe(
           Stream.tap((e) =>
             e.type === "turn_item.updated" &&

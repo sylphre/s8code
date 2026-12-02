@@ -2,10 +2,7 @@ import {
   EMPTY_SHELL_STATE,
   type EnvironmentShellSummary,
 } from "@s8code/client-runtime/state/shell";
-import {
-  BearerConnectionProfile,
-  BearerConnectionTarget,
-} from "@s8code/client-runtime/connection";
+import { BearerConnectionProfile, BearerConnectionTarget } from "@s8code/client-runtime/connection";
 import { EnvironmentId } from "@s8code/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";

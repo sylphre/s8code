@@ -49,8 +49,7 @@ export const resolveDeviceHubAccess = Effect.fn("clientRuntime.state.resolveDevi
     const httpBase = environmentEndpointUrl(input.prepared.httpBaseUrl, input.hubBasePath);
     const wsBase = httpBase.replace(/^http/, "ws");
     const capabilities = input.prepared.descriptor?.capabilities;
-    const e2eeFingerprint =
-      capabilities?.e2ee === true ? capabilities.e2eeFingerprint : undefined;
+    const e2eeFingerprint = capabilities?.e2ee === true ? capabilities.e2eeFingerprint : undefined;
     if (input.prepared.httpAuthorization === null) {
       return {
         httpBase,

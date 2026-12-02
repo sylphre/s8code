@@ -1,8 +1,4 @@
-import {
-  chunkTerminalWrite,
-  terminalWritePhase,
-  type TerminalWriteInput,
-} from "@s8code/contracts";
+import { chunkTerminalWrite, terminalWritePhase, type TerminalWriteInput } from "@s8code/contracts";
 
 import { encodeTerminalPaste } from "./terminalInput";
 

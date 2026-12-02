@@ -1,12 +1,7 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@s8code/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import type {
-  KeybindingCommand,
-  ProjectId,
-  ProjectScript,
-  EnvironmentId,
-} from "@s8code/contracts";
+import type { KeybindingCommand, ProjectId, ProjectScript, EnvironmentId } from "@s8code/contracts";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@s8code/contracts";
 import type { UnifiedSettings } from "@s8code/contracts/settings";
 import {

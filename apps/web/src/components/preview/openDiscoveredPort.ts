@@ -1,8 +1,5 @@
 import type { DiscoveredLocalServer, ScopedThreadRef } from "@s8code/contracts";
-import {
-  mapAtomCommandResult,
-  type AtomCommandResult,
-} from "@s8code/client-runtime/state/runtime";
+import { mapAtomCommandResult, type AtomCommandResult } from "@s8code/client-runtime/state/runtime";
 
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";

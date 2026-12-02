@@ -5,10 +5,7 @@ import type {
   RelayEnvironmentStatusResponse,
 } from "@s8code/contracts/relay";
 import { decodeRelayJwt } from "@s8code/shared/relayJwt";
-import {
-  RelayEnvironmentConnectScope,
-  RelayEnvironmentStatusScope,
-} from "@s8code/contracts/relay";
+import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@s8code/contracts/relay";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

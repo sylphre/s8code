@@ -6,10 +6,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpSchemaV1 from "effect-acp/schema-v1";
-import {
-  deriveToolActivityPresentation,
-  mergeToolActivityData,
-} from "@s8code/shared/toolActivity";
+import { deriveToolActivityPresentation, mergeToolActivityData } from "@s8code/shared/toolActivity";
 import { T3_MCP_TOOL_NAMES } from "@s8code/shared/t3McpToolPresentation";
 import {
   acpChangedPathsOfToolCall,

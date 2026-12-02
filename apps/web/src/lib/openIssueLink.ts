@@ -1,8 +1,4 @@
-import type {
-  EnvironmentId,
-  IssueTrackerConnectionList,
-  ScopedThreadRef,
-} from "@s8code/contracts";
+import type { EnvironmentId, IssueTrackerConnectionList, ScopedThreadRef } from "@s8code/contracts";
 import { resolveIssueLinkTarget } from "@s8code/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
