@@ -969,6 +969,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
 
           NodeAssert.equal(snapshot.version, "1.14.19");
           NodeAssert.equal(snapshot.installedVersion, "1.14.20");
+          NodeAssert.equal(snapshot.supportsConversationRollback, true);
           NodeAssert.equal(runtimeMock.state.startCalls, 1);
           NodeAssert.equal(runtimeMock.state.closeCalls, 0);
         }),
@@ -1011,6 +1012,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
         "full-access",
       ]);
       NodeAssert.equal(snapshot.showInteractionModeToggle, true);
+      NodeAssert.equal(snapshot.supportsConversationRollback, true);
       NodeAssert.deepEqual(
         snapshot.slashCommands.map((command) => command.name),
         ["compact"],
