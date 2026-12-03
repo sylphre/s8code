@@ -348,7 +348,12 @@ export function advanceOpenCodePromptAdmission(
   if (!admission.admissionPending) return "release";
   if (signal === "assistant-completed") {
     admission.admissionAccepted = true;
+    const userMessageObserved = admission.admissionMessageObserved;
     admission.admissionMessageObserved = true;
+    // Completed output admits settlement on idle. A provider that never echoed the user
+    // message leaves no event to settle on, so only the status reconcile can confirm that
+    // its already-idle session finished this prompt's turn.
+    if (admission.idleDuringAdmission && !userMessageObserved) return "reconcile-idle";
     admission.admissionPending = false;
     return "release";
   }
@@ -925,7 +930,12 @@ function providerRef(nativeId: string, strength: "strong" | "weak" = "strong") {
 }
 
 function openCodeErrorMessage(event: Extract<OpenCodeEvent, { type: "session.error" }>): string {
-  const error = event.properties.error;
+  return openCodeErrorPayloadMessage(event.properties.error);
+}
+
+function openCodeErrorPayloadMessage(
+  error: { readonly name: string; readonly data?: unknown } | undefined,
+): string {
   if (error === undefined) return "OpenCode session failed without an error payload.";
   const statusCode = recordValue(error.data, "statusCode");
   return (
@@ -941,7 +951,14 @@ function terminalStatusForError(
   event: Extract<OpenCodeEvent, { type: "session.error" }>,
   turn: ActiveOpenCodeTurn,
 ): TerminalTurnStatus {
-  return turn.interrupted || isMessageAbortedError(event) ? "interrupted" : "failed";
+  return terminalStatusForPayloadError(turn, event.properties.error);
+}
+
+function terminalStatusForPayloadError(
+  turn: ActiveOpenCodeTurn,
+  error: { readonly name: string } | undefined,
+): TerminalTurnStatus {
+  return turn.interrupted || error?.name === "MessageAbortedError" ? "interrupted" : "failed";
 }
 
 // Events of one session's work; other events update adapter bookkeeping and are never held.
@@ -2813,9 +2830,33 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           const state = threads.get(message.sessionID);
           const turn = state?.activeTurn;
           if (state === undefined || turn === null || turn === undefined) return;
+          // A provider can report the failure only on the completed message, or after the
+          // turn claimed a wake whose session.error replay drops, so the message ends the turn.
+          const parent = message.parentID ?? "";
+          if (
+            message.error !== undefined &&
+            !turn.finalized &&
+            (turn.usage.promptMessageIds.has(parent) || turn.priorWakePromptIds.has(parent))
+          ) {
+            const failure = makeProviderFailure({
+              message: openCodeErrorPayloadMessage(message.error),
+              code: message.error.name,
+              class: "provider_error",
+            });
+            if (state.parentSubagent === null && !turn.interrupted) {
+              yield* updateProviderSession("error", failure.message);
+            }
+            yield* finalizeTurn(state, turn, terminalStatusForPayloadError(turn, message.error), {
+              failure,
+              threadDisposition: "reusable",
+            });
+            return;
+          }
           // Versions may ignore supplied message IDs; completed assistant output admits settlement on idle.
-          if (admitsPrompt && !turn.priorWakePromptIds.has(message.parentID ?? "")) {
-            advanceOpenCodePromptAdmission(turn, "assistant-completed");
+          if (admitsPrompt && !turn.priorWakePromptIds.has(parent)) {
+            if (advanceOpenCodePromptAdmission(turn, "assistant-completed") === "reconcile-idle") {
+              yield* reconcilePromptAdmission(state, turn);
+            }
           }
           for (const partId of turn.partIdsByMessage.get(message.id) ?? []) {
             const part = turn.parts.get(partId);
@@ -4245,6 +4286,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                       ),
                     ),
                   );
+                  // A provider that was already idle confirms the abort with no further
+                  // events; the interrupted turn would otherwise never settle.
+                  if (state.activeTurn === turn && !turn.finalized) {
+                    yield* finalizeTurn(state, turn, "interrupted");
+                  }
                 }),
               );
             },

@@ -668,6 +668,263 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
+  it.effect("ends the run when a provider error is followed by idle and a completed message", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const harness = yield* makeOpenCodeRuntimeHarness("kilo-error", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async () => ({ data: true }),
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      const received = yield* harness.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: { id: "prompt", role: "user", time: { created: 1 } },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "busy" } },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.error",
+          properties: {
+            sessionID: "root",
+            error: {
+              name: "APIError",
+              data: { message: "API access expired", statusCode: 403 },
+            },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({ type: "session.idle", properties: { sessionID: "root" } }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: {
+              id: "assistant",
+              role: "assistant",
+              time: { created: 1, completed: 2 },
+              error: { name: "APIError", data: { message: "API access expired", statusCode: 403 } },
+            },
+          },
+        }),
+      );
+      const events = yield* Fiber.join(received);
+      const terminal = events.findLast((event) => event.type === "turn.terminal");
+      assert.equal(terminal?.status, "failed");
+      assert.equal(terminal?.failure?.message, "API access expired");
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("ends a claimed wake's failed work with the assistant message's error", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      let promptCalls = 0;
+      const harness = yield* makeOpenCodeRuntimeHarness("kilo-wake-error", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async () => {
+            promptCalls++;
+            return { data: true };
+          },
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      });
+      // A prompt whose work fails instantly: its wake is claimed only later, and the
+      // replay of its held events drops session.error and the idles.
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: { id: "stale-prompt", role: "user", time: { created: 1 } },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "busy" } },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.error",
+          properties: {
+            sessionID: "root",
+            error: { name: "APIError", data: { message: "API access expired", statusCode: 403 } },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({ type: "session.idle", properties: { sessionID: "root" } }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: {
+              id: "stale-assistant",
+              sessionID: "root",
+              role: "assistant",
+              parentID: "stale-prompt",
+              time: { created: 1, completed: 2 },
+              error: { name: "APIError", data: { message: "API access expired", statusCode: 403 } },
+            },
+          },
+        }),
+      );
+      const received = yield* harness.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* harness.startTurn();
+      const events = yield* Fiber.join(received).pipe(
+        Effect.timeoutOption("5 seconds"),
+        Effect.map(Option.getOrUndefined),
+      );
+      const terminal = events?.findLast((event) => event.type === "turn.terminal");
+      assert.exists(terminal);
+      assert.equal(terminal?.status, "failed");
+      assert.equal(terminal?.failure?.message, "API access expired");
+      const session = events?.findLast((event) => event.type === "provider_session.updated");
+      assert.equal(session?.providerSession.lastError, "API access expired");
+      assert.equal(promptCalls, 0);
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("ends the turn when idle during admission is released by a completed assistant", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const harness = yield* makeOpenCodeRuntimeHarness("kilo-idle-admission", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async () => ({ data: true }),
+          status: async () => ({ data: { root: { type: "idle" } } }),
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      const received = yield* harness.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({ type: "session.idle", properties: { sessionID: "root" } }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: {
+              id: "assistant",
+              sessionID: "root",
+              role: "assistant",
+              parentID: "prompt",
+              time: { created: 1, completed: 2 },
+            },
+          },
+        }),
+      );
+      const events = yield* Fiber.join(received).pipe(
+        Effect.timeoutOption("5 seconds"),
+        Effect.map(Option.getOrUndefined),
+      );
+      const terminal = events?.findLast((event) => event.type === "turn.terminal");
+      assert.exists(terminal);
+      assert.equal(terminal?.status, "completed");
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("settles an interrupted turn whose provider already went idle", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const harness = yield* makeOpenCodeRuntimeHarness("kilo-stuck-interrupt", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async () => ({ data: true }),
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({ type: "session.idle", properties: { sessionID: "root" } }),
+      );
+      const turn = yield* harness.awaitLatestTurn();
+      const received = yield* harness.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* harness.runtime.interruptTurn({
+        providerThread: harness.providerThread,
+        providerTurnId: turn.id,
+      });
+      const events = yield* Fiber.join(received).pipe(
+        Effect.timeoutOption("5 seconds"),
+        Effect.map(Option.getOrUndefined),
+      );
+      const terminal = events?.findLast((event) => event.type === "turn.terminal");
+      assert.exists(terminal);
+      assert.equal(terminal?.status, "interrupted");
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
   it.effect("classifies APIError 429 as a usage limit", () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
@@ -4835,12 +5092,29 @@ describe("OpenCodeAdapterV2", () => {
     assert.isTrue(admission.admissionPending);
   });
 
-  it("releases admission when an assistant completes under a provider-assigned message id", () => {
+  it("reconciles admission when an assistant completes under a provider-assigned message id", () => {
     const admission = {
       admissionPending: true,
       admissionAccepted: false,
       admissionMessageObserved: false,
       idleDuringAdmission: true,
+    };
+
+    assert.equal(
+      advanceOpenCodePromptAdmission(admission, "assistant-completed"),
+      "reconcile-idle",
+    );
+    assert.isTrue(admission.admissionAccepted);
+    assert.isTrue(admission.admissionMessageObserved);
+    assert.isTrue(admission.admissionPending);
+  });
+
+  it("releases admission when an assistant completes without an idle during admission", () => {
+    const admission = {
+      admissionPending: true,
+      admissionAccepted: false,
+      admissionMessageObserved: false,
+      idleDuringAdmission: false,
     };
 
     assert.equal(advanceOpenCodePromptAdmission(admission, "assistant-completed"), "release");
