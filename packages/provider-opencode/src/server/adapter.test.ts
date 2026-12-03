@@ -4024,6 +4024,123 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
+  it.effect("streams reasoning part deltas as live turn items", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const promptInputs: Array<Record<string, unknown>> = [];
+      const harness = yield* makeOpenCodeRuntimeHarness("reasoning-stream", "root", {
+        event: {
+          subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
+            options.signal?.addEventListener("abort", () => nativeEvents.close(), {
+              once: true,
+            });
+            return { stream: nativeEvents.stream };
+          },
+        },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          get: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          messages: async () => ({ data: [] }),
+          promptAsync: async (input: Record<string, unknown>) => {
+            promptInputs.push(input);
+            return { data: true };
+          },
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: {
+              id: promptInputs.at(-1)!.messageID,
+              sessionID: "root",
+              role: "user",
+              time: { created: 1 },
+            },
+          },
+        }),
+      );
+      const itemSnapshots: Array<Record<string, unknown>> = [];
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: "prt_think",
+              sessionID: "root",
+              messageID: "msg_asst",
+              type: "reasoning",
+              text: "",
+              time: { start: 2 },
+            },
+          },
+        }),
+      );
+      for (const delta of ["a", "b", "c"]) {
+        yield* Effect.promise(() =>
+          nativeEvents.push({
+            type: "message.part.delta",
+            properties: {
+              sessionID: "root",
+              messageID: "msg_asst",
+              partID: "prt_think",
+              field: "text",
+              delta,
+            },
+          }),
+        );
+      }
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: "prt_think",
+              sessionID: "root",
+              messageID: "msg_asst",
+              type: "reasoning",
+              text: "abc",
+              time: { start: 2, end: 3 },
+            },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({ type: "session.idle", properties: { sessionID: "root" } }),
+      );
+      yield* harness.events.pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            if (event.type === "turn_item.updated") {
+              const item = event.turnItem as Record<string, unknown>;
+              itemSnapshots.push({
+                type: item.type,
+                text: item.text,
+                status: item.status,
+                streaming: item.streaming,
+              });
+            }
+          }),
+        ),
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+      assert.deepEqual(itemSnapshots, [
+        { type: "reasoning", text: "a", status: "running", streaming: true },
+        { type: "reasoning", text: "ab", status: "running", streaming: true },
+        { type: "reasoning", text: "abc", status: "running", streaming: true },
+        { type: "reasoning", text: "abc", status: "completed", streaming: false },
+        // Turn finalization re-emits every part, so the settled item stays completed.
+        { type: "reasoning", text: "abc", status: "completed", streaming: false },
+      ]);
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
   it.effect("keeps a newly admitted prompt alive across stale idle and delayed busy evidence", () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
