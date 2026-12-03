@@ -640,6 +640,10 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
           detached: hostPlatform !== "win32",
           shell: spawnCommand.shell,
+          // Sessions created on the server inherit this directory, and OpenCode-family
+          // servers filter /event subscriptions by it; a mismatched cwd drops every
+          // session event from the adapter's subscription.
+          cwd: input.directory,
           env: {
             ...input.environment,
             OPENCODE_SERVER_PASSWORD: serverPassword,

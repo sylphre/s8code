@@ -79,4 +79,50 @@ describe("startOpenCodeServerProcess", () => {
       expect(yield* fs.readFileString(receivedPath)).toBe(server.serverPassword);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("runs the server in the directory it was started for", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-cwd-" });
+      const binaryPath = path.join(tempDir, "opencode");
+      const receivedPath = path.join(tempDir, "received");
+      yield* fs.writeFileString(
+        binaryPath,
+        [
+          "#!/bin/sh",
+          `pwd > "${receivedPath}"`,
+          'echo "opencode server listening on http://127.0.0.1:4097"',
+          "",
+        ].join("\n"),
+      );
+      yield* fs.chmod(binaryPath, 0o755);
+
+      yield* OpenCodeRuntime.OpenCodeRuntime.pipe(
+        Effect.flatMap((runtime) =>
+          runtime.startOpenCodeServerProcess({
+            binaryPath,
+            directory: tempDir,
+            port: 4097,
+            environment: { PATH: process.env.PATH },
+            verify: () => Effect.succeed("1.0.0"),
+          }),
+        ),
+        Effect.provide(
+          OpenCodeRuntime.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                OpenCodeServerLedger.OpenCodeServerLedger,
+                OpenCodeServerLedger.OpenCodeServerLedger.of({
+                  track: () => Effect.succeed(Effect.void),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(yield* fs.readFileString(receivedPath)).toBe(`${tempDir}\n`);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
