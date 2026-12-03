@@ -1156,6 +1156,71 @@ describe("deriveMessagesTimelineRows", () => {
     expect(userRow?.revertTurnCount).toBe(0);
   });
 
+  it("keeps Edit from here when a non-git thread's snapshots are all missing", () => {
+    // A projectless thread: the scratch folder is no Git repository, so the baseline and
+    // every run's checkpoint are "missing", and nothing offers a file restore.
+    const checkpoint = (ordinal: number) => ({
+      runId: `run-${ordinal}` as never,
+      completedAt: "2026-01-01T00:00:30Z",
+      assistantMessageId: `assistant-${ordinal}` as never,
+      checkpointTurnCount: ordinal,
+      checkpointRef: `checkpoint-${ordinal}` as never,
+      status: "missing" as const,
+      files: [],
+    });
+
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [1, 2].flatMap((ordinal) => [
+        {
+          id: `user-entry-${ordinal}`,
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:00Z",
+          message: {
+            id: `user-${ordinal}` as never,
+            role: "user" as const,
+            text: `Prompt ${ordinal}`,
+            runId: `run-${ordinal}` as never,
+            inputIntent: "turn_start" as const,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            streaming: false,
+          },
+        },
+        {
+          id: `assistant-entry-${ordinal}`,
+          kind: "message" as const,
+          createdAt: "2026-01-01T00:00:20Z",
+          message: {
+            id: `assistant-${ordinal}` as never,
+            role: "assistant" as const,
+            text: "Done",
+            runId: `run-${ordinal}` as never,
+            createdAt: "2026-01-01T00:00:20Z",
+            updatedAt: "2026-01-01T00:00:30Z",
+            streaming: false,
+          },
+        },
+      ]),
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [checkpoint(1), checkpoint(2)],
+      supportsConversationRollback: true,
+      threadStartCheckpointAvailable: true,
+      availableRevertTurnCounts: new Set([0, 1, 2]),
+    });
+
+    const revertByMessageId = new Map(
+      rows
+        .filter(
+          (row): row is Extract<(typeof rows)[number], { kind: "message" }> =>
+            row.kind === "message" && row.message.role === "user",
+        )
+        .map((row) => [row.message.id, row.revertTurnCount]),
+    );
+    expect(revertByMessageId.get("user-1" as never)).toBe(0);
+    expect(revertByMessageId.get("user-2" as never)).toBe(1);
+  });
+
   it("folds the first assistant message and settled work before the terminal response", () => {
     const timelineEntries = [
       {

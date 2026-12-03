@@ -472,6 +472,43 @@ describe("V2 session presentation", () => {
       expect(findRevertCheckpoint(null, 0)).toBeUndefined();
     });
 
+    it("treats a projectless thread's missing baseline as the thread start", () => {
+      const now = DateTime.makeUnsafe("2026-11-10T00:00:00.000Z");
+      const entry = (id: string, ordinal: number, appRunOrdinal: number | null) => ({
+        id: CheckpointId.make(id),
+        threadId: ThreadId.make("thread"),
+        scopeId: CheckpointScopeId.make("root"),
+        runId: null,
+        nodeId: NodeId.make("node"),
+        parentCheckpointId: null,
+        ordinalWithinScope: ordinal,
+        appRunOrdinal,
+        ref: CheckpointRef.make(`refs/t3/${id}`),
+        status: "missing" as const,
+        files: [],
+        capturedAt: now,
+      });
+      const projection = {
+        checkpoints: [entry("root-start", 0, null), entry("root-1", 1, 1)],
+        checkpointScopes: [
+          {
+            id: CheckpointScopeId.make("root"),
+            threadId: ThreadId.make("thread"),
+            runId: null,
+            nodeId: NodeId.make("node"),
+            parentScopeId: null,
+            providerThreadId: null,
+            kind: "root_run" as const,
+            ordinalWithinParent: 0,
+            advancesAppRunCount: true,
+            cwd: "/home/user/.t3/scratch/2026-12-03-abcd",
+            createdAt: now,
+          },
+        ],
+      };
+      expect(findRevertCheckpoint(projection, 0)?.id).toBe("root-start");
+    });
+
     it("leaves inherited history uneditable and restores the first local run to thread start", () => {
       const fixture = makeStreamingTimelineFixture();
       const inheritedEntries = deriveTimelineEntriesFromVisibleTurnItems({
